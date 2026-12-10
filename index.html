@@ -95,13 +95,14 @@ function chatView(){const c=S.c,box=h('div',{class:'msgs'});let d='';
  const ft=h('input',{type:'file',accept:'.txt,text/plain',style:'display:none',onchange:e=>e.target.files[0]&&pickTxt(e.target.files[0],null,c)});
  const hits=[];let hi=0;const cnt=h('span',{class:'mut'}),go=d=>{if(!hits.length)return;hi=(hi+d+hits.length)%hits.length;box.querySelectorAll('.cur').forEach(e=>e.classList.remove('cur'));const e=box.querySelector('#m'+hits[hi]);e.classList.add('cur');e.scrollIntoView({block:'center'});cnt.textContent=(hi+1)+'/'+hits.length};
  const q=h('input',{type:'search',placeholder:'この会話の中を検索',style:'flex:1;min-width:0;padding:7px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)',oninput:()=>{const kw=q.value.trim().toLowerCase();hits.length=0;box.querySelectorAll('.hit,.cur').forEach(e=>e.classList.remove('hit','cur'));if(kw)c.msgs.forEach(m=>{if(m.text.toLowerCase().includes(kw)){hits.push(m.id);box.querySelector('#m'+m.id).classList.add('hit')}});cnt.textContent=kw?hits.length+'件':'';hi=hits.length;go(-1)}});
- const menu=()=>{const o=modal(h('b',{},c.name),h('button',{onclick:()=>{o.close();ft.click()}},'履歴を更新（.txtを追加取り込み）'),h('button',{onclick:()=>{o.close();exp(c)}},'元の.txtを書き出す'),h('button',{onclick:()=>{o.close();rename(c)}},'呼び名を変える'),h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('「'+c.name+'」の会話・スタンプ・元の.txtをすべて削除します。元に戻せません。','相手ごと削除',()=>delContact(c))}},'この相手を削除'),h('button',{onclick:()=>o.close()},'閉じる'))};
- return [h('header',{},h('button',{onclick:()=>{S.v='list';render()}},'‹ 戻る'),h('h1',{},c.name),fv,ft,h('button',{class:'p',onclick:()=>fv.click()},'スタンプ'),h('button',{onclick:menu},'⋯')),h('div',{style:'display:flex;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--ln)'},q,cnt,h('button',{onclick:()=>go(-1)},'▲'),h('button',{onclick:()=>go(1)},'▼')),box]}
+ const menu=()=>{const o=modal(h('b',{},c.name),h('button',{onclick:()=>{o.close();ft.click()}},'履歴を更新（.txtを追加取り込み）'),h('button',{onclick:()=>{o.close();exp(c)}},'元の.txtを書き出す'),h('button',{onclick:()=>{o.close();rename(c)}},'呼び名を変える'),h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('この相手に登録したスタンプの絵柄を、すべて取り消します（会話の文章は消えません）。','すべて取り消す',()=>clearStamps(c))}},'スタンプの登録をすべて取り消す'),h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('「'+c.name+'」の会話・スタンプ・元の.txtをすべて削除します。元に戻せません。','相手ごと削除',()=>delContact(c))}},'この相手を削除'),h('button',{onclick:()=>o.close()},'閉じる'))};
+ return [h('header',{},h('button',{onclick:()=>{S.v='list';render()}},'‹ 戻る'),h('h1',{},c.name),fv,ft,h('button',{class:'p',onclick:()=>askDay(fv)},'スタンプ'),h('button',{onclick:menu},'⋯')),h('div',{style:'display:flex;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--ln)'},q,cnt,h('button',{onclick:()=>go(-1)},'▲'),h('button',{onclick:()=>go(1)},'▼')),box]}
 function exp(c){const r=c.raws[c.raws.length-1];if(!r)return;const a=h('a',{href:URL.createObjectURL(new Blob([r.text],{type:'text/plain'})),download:c.name+'.txt'});document.body.append(a);a.click();a.remove()}
 function ask(t,lb,fn){const o=modal(h('div',{},t),h('button',{class:'p',style:'background:var(--wn);border-color:var(--wn)',onclick:async()=>{o.close();await fn()}},lb),h('button',{onclick:()=>o.close()},'やめる'))}
 function msgMenu(m,st){const c=S.c,day=m.k.slice(0,10),o=modal(st&&h('img',{src:st.url,style:'max-width:60%;align-self:center'}),h('div',{class:'mut'},m.k+'　'+(m.who||'')),m.who&&h('div',{style:'white-space:pre-wrap;max-height:30vh;overflow:auto'},m.text),
  m.who&&m.text==='[スタンプ]'&&h('button',{class:'p',onclick:()=>{o.close();pickImg(m)}},'写真の画像をこの位置に登録'),
  st&&h('button',{onclick:async()=>{await tx('s','readwrite',s=>s.delete(st.id));o.close();openChat(c,m.id)}},'スタンプの登録だけ取り消す'),
+ st&&h('button',{onclick:()=>{o.close();moveStamp(m,st,-1)}},'◀ 前の［スタンプ］へ移動'),st&&h('button',{onclick:()=>{o.close();moveStamp(m,st,1)}},'次の［スタンプ］へ移動 ▶'),
  h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('この発言を削除します。','削除',()=>delMsgs([m.id]))}},'この発言を削除'),
  h('button',{style:'color:var(--wn)',onclick:()=>{const ids=c.msgs.filter(x=>x.k.startsWith(day)).map(x=>x.id);o.close();ask(day.replace(/-/g,'/')+'の発言 '+ids.length+'件をすべて削除します。','この日を削除',()=>delMsgs(ids))}},'この日の発言をすべて削除'),
  h('button',{onclick:()=>o.close()},'閉じる'))}
@@ -158,27 +159,48 @@ async function scanVideo(file){const msg=h('div',{},'動画を読み込み中…
     if(d.area>k.area*1.03){if(!drawn){fx.drawImage(v,0,0,W0,H0);drawn=1}const s=1/sc,c2=h('canvas',{width:Math.round(d.w*s),height:Math.round(d.h*s)});c2.getContext('2d').drawImage(fu,d.x*s,d.y*s,d.w*s,d.h*s,0,0,c2.width,c2.height);k.cv=c2;k.area=d.area}})}
   T.sort((a,b)=>a.Y-b.Y);
   const tr=[];for(const k of T){const blob=await new Promise(r=>k.cv.toBlob(r,'image/jpeg',.92));tr.push({side:k.side,blob,url:await b64(blob)})}
-  o.close();startReview(tr)}catch(e){o.close();note('失敗しました：'+e.message)}}
+  o.close();await startReview(tr)}catch(e){o.close();note('失敗しました：'+e.message)}}
 /* ---- 位置合わせと手直し ---- */
 function hidx(){const c=S.c,a=[];c.msgs.forEach((m,i)=>{if(m.text==='[スタンプ]'&&m.who)a.push(i)});return a}
-function startReview(tr){const c=S.c,H=hidx(),m=tr.length;
+async function startReview(tr){const c=S.c,H=hidx(),m=tr.length;
  if(!m)return note('スタンプを見つけられませんでした。LINEのトーク画面をゆっくり1方向にスクロールして録画した動画か確認してください。');
  if(m>H.length)return note('動画のスタンプ('+m+'件)が、履歴の［スタンプ］('+H.length+'件)より多いため合わせられません。履歴を更新してから試してください。');
  
  const sd=i=>c.msgs[H[i]].who===c.me?'me':'ot',cands=[];
  for(let j=0;j+m<=H.length;j++){let s=0;for(let i=0;i<m;i++)if(sd(j+i)===tr[i].side)s++;cands.push({j,s})}
- cands.sort((a,b)=>b.s-a.s||a.j-b.j);S.rv={tr,H,m,cands,mon:'',t:null,init:null};S.v='rev';render()}
+ cands.sort((a,b)=>b.s-a.s||a.j-b.j);const from=S.recDay||'',to=from&&add2(from),R=S.rv={tr,H,m,cands,from,to,t:null,init:null,done:[],auto:false,dirty:false},win=cands.filter(k=>{const d=c.msgs[H[k.j]].k.slice(0,10);return!from||(d>=from&&d<=to)}),b=win[0],s2=win[1];
+ if(from&&b&&b.s===m&&(!s2||s2.s<m)){R.t=tr.map((_,i)=>b.j+i);R.init=[...R.t];R.auto=true;await regAll(R)}
+ S.v='rev';render()}
 const ctx=i=>{const ms=S.c.msgs,f=x=>x&&x.who&&x.text!=='[スタンプ]'?x.text.replace(/\n/g,' ').slice(0,12):'…';return f(ms[i-1])+' ／ '+f(ms[i+1])};
 function revView(){const R=S.rv,c=S.c,back=h('button',{onclick:()=>openChat(c)},'‹ やめる');
- if(!R.t)return [h('header',{},back,h('h1',{},'位置の候補（動画 '+R.m+'件）')),h('div',{class:'pad'},h('p',{class:'mut'},'録画に写った最も古いスタンプが、履歴のどの［スタンプ］に当たるかを選びます。まず録画した月を選ぶと、その月の候補だけに絞り込まれます。'),h('input',{type:'month',value:R.mon||'',onchange:e=>{R.mon=e.target.value;render()},style:'padding:8px;margin-bottom:10px'}),
-  (R.cands.filter(k=>!R.mon||c.msgs[R.H[k.j]].k.startsWith(R.mon)).slice(0,5)).map(k=>h('button',{class:'item',onclick:()=>{R.t=R.tr.map((_,i)=>k.j+i);R.init=[...R.t];render()}},h('span',{},c.msgs[R.H[k.j]].k+'　'+ctx(R.H[k.j])),h('span',{class:'mut'},'左右一致 '+k.s+'/'+R.m))))];
+ if(!R.t)return [h('header',{},back,h('h1',{},'位置の候補（動画 '+R.m+'件）')),h('div',{class:'pad'},h('p',{class:'mut'},'自動では位置を決められませんでした（左右の並びが合う場所が複数ある、または完全には合いません）。録画に写った最も古いスタンプが、履歴のどの［スタンプ］に当たるかを選びます。いま、録画を始めた日付から2日以内の候補だけを出しています。日付を変えると、候補が変わります。'),h('input',{type:'date',value:R.from||'',onchange:e=>{R.from=e.target.value;R.to=R.from&&add2(R.from);render()},style:'padding:8px;margin-bottom:10px'}),
+  (R.cands.filter(k=>{const d=c.msgs[R.H[k.j]].k.slice(0,10);return!R.from||(d>=R.from&&d<=R.to)}).slice(0,5)).map(k=>h('button',{class:'item',onclick:()=>{R.t=R.tr.map((_,i)=>k.j+i);R.init=[...R.t];render()}},h('span',{},c.msgs[R.H[k.j]].k+'　'+ctx(R.H[k.j])),h('span',{class:'mut'},'左右一致 '+k.s+'/'+R.m))))];
  const used=new Map();R.t.forEach(t=>t!=null&&used.set(t,(used.get(t)||0)+1));const fix=R.t.filter((t,i)=>t!==R.init[i]).length;
- const rows=R.tr.map((s,i)=>{const t=R.t[i],mv=d=>()=>{R.t[i]=Math.max(0,Math.min(R.H.length-1,(t==null?R.init[i]:t)+d));render()};
+ const rows=R.tr.map((s,i)=>{const t=R.t[i],mv=d=>()=>{R.t[i]=Math.max(0,Math.min(R.H.length-1,(t==null?R.init[i]:t)+d));R.dirty=true;render()};
   if(t==null)return h('div',{class:'rv'},h('img',{src:s.url}),h('div',{class:'t mut'},'登録しない'),h('button',{onclick:mv(0)},'戻す'));
   const m=c.msgs[R.H[t]],bad=(m.who===c.me?'me':'ot')!==s.side,dup=used.get(t)>1;
-  return h('div',{class:'rv'},h('img',{src:s.url}),h('div',{class:'t'},m.k,h('br'),ctx(R.H[t]),bad&&h('div',{class:'wn'},'左右が合いません'),dup&&h('div',{class:'wn'},'他と重複')),h('button',{onclick:mv(-1)},'◀'),h('button',{onclick:mv(1)},'▶'),h('button',{onclick:()=>{R.t[i]=null;render()}},'✕'))});
- const reg=async()=>{const seen=new Set();let first;for(let i=0;i<R.tr.length;i++){const t=R.t[i];if(t==null||seen.has(t))continue;seen.add(t);const mid=c.msgs[R.H[t]].id,old=S.st.get(mid);if(!first)first=mid;if(old)await tx('s','readwrite',s=>s.delete(old.id));await tx('s','readwrite',s=>s.put({cid:c.id,mid,blob:R.tr[i].blob}))}await openChat(c,first);note(seen.size+'件を登録しました。手直し '+fix+'件。')};
- return [h('header',{},back,h('h1',{},'手直し '+fix+'件'),h('button',{class:'p',onclick:reg},'登録')),h('div',{class:'pad'},rows)]}
+  return h('div',{class:'rv'},h('img',{src:s.url}),h('div',{class:'t'},m.k,h('br'),ctx(R.H[t]),bad&&h('div',{class:'wn'},'左右が合いません'),dup&&h('div',{class:'wn'},'他と重複')),h('button',{onclick:mv(-1)},'◀'),h('button',{onclick:mv(1)},'▶'),h('button',{onclick:()=>{R.t[i]=null;R.dirty=true;render()}},'✕'))});
+ const reg=async()=>{const first=await regAll(R);await openChat(c,first);note(R.done.length+'件を登録しました。手直し '+fix+'件。')};
+ const info=R.auto&&h('p',{class:'mut'},'自動で登録しました（指定した開始日の近くで、録画のスタンプの左右の並びが1か所とだけ完全に一致したため）。違う絵柄や位置があれば、◀▶で直して「登録し直す」を押してください。問題なければ「完了」です。');
+ const ok=R.auto&&!R.dirty;
+ return [h('header',{},back,h('h1',{},ok?'登録済み '+R.done.length+'件':'手直し '+fix+'件'),h('button',{class:'p',onclick:ok?()=>openChat(c,R.done[0]):reg},R.auto?(R.dirty?'登録し直す':'完了'):'登録')),h('div',{class:'pad'},info,rows)]}
+/* 録画のスタンプを履歴の位置へ登録（前回この録画で登録した分は入れ替える） */
+async function regAll(R){const c=S.c,all=await tx('s','readonly',s=>s.index('cid').getAll(c.id)),seen=new Set(),puts=[];
+ for(let i=0;i<R.tr.length;i++){const t=R.t[i];if(t==null||seen.has(t))continue;seen.add(t);puts.push({mid:c.msgs[R.H[t]].id,blob:R.tr[i].blob})}
+ const kill=new Set([...(R.done||[]),...puts.map(p=>p.mid)]);
+ for(const r of all)if(kill.has(r.mid))await tx('s','readwrite',x=>x.delete(r.id));
+ for(const p of puts)await tx('s','readwrite',x=>x.put({cid:c.id,mid:p.mid,blob:p.blob}));
+ R.done=puts.map(p=>p.mid);return R.done[0]}
+/* 録画の開始日を先に聞く（日付で範囲を絞らないと、別の日に入ってしまうことがあるため） */
+const add2=d=>{const e=new Date(d+'T12:00:00');e.setDate(e.getDate()+2);return e.toLocaleDateString('sv-SE')};
+function askDay(fv){const i=h('input',{type:'date',style:'padding:8px'}),o=modal(h('b',{},'録画の開始日'),h('div',{class:'mut'},'録画の一番上（最初）に見えているトークの日付を選んでください。その日から2日以内で、スタンプの位置を探します。'),i,
+ h('button',{class:'p',onclick:()=>{if(!i.value)return;S.recDay=i.value;o.close();fv.click()}},'動画を選ぶ'),h('button',{onclick:()=>o.close()},'やめる'))}
+async function clearStamps(c){const ks=await tx('s','readonly',s=>s.index('cid').getAllKeys(c.id));for(const k of ks)await tx('s','readwrite',s=>s.delete(k));await openChat(c)}
+/* 登録済みの絵柄を、前後の［スタンプ］へ動かす（動かし先に絵柄があれば入れ替える） */
+async function moveStamp(m,st,d){const H=S.c.msgs.filter(x=>x.who&&x.text==='[スタンプ]'),i=H.findIndex(x=>x.id===m.id),t=H[i+d];
+ if(!t)return note('その方向に、これ以上［スタンプ］はありません。');
+ const o=S.st.get(t.id);await tx('s','readwrite',x=>x.put({id:st.id,cid:S.c.id,mid:t.id,blob:st.blob}));
+ if(o)await tx('s','readwrite',x=>x.put({id:o.id,cid:S.c.id,mid:m.id,blob:o.blob}));await openChat(S.c,t.id)}
 /* この位置に、写真アプリなどの画像を手動で登録 */
 function pickImg(m){const i=h('input',{type:'file',accept:'image/*',onchange:async e=>{const f=e.target.files[0];if(!f)return;
  const bm=await createImageBitmap(f),k=Math.min(1,512/Math.max(bm.width,bm.height)),cv=h('canvas',{width:Math.round(bm.width*k),height:Math.round(bm.height*k)}),x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(bm,0,0,cv.width,cv.height);
