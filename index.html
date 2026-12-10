@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>トーク保管庫（試作）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="トーク保管庫"><meta name="theme-color" content="#1f6f6b">
+<style>
+:root{--bg:#fbfbfa;--fg:#1d2430;--mut:#7b8494;--ln:#e3e6ea;--me:#b9e3c6;--ot:#eceff3;--bar:#f1f3f5;--ac:#1f6f6b;--wn:#b4531a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13171d;--fg:#e8ecf2;--mut:#8c96a6;--ln:#2a313b;--me:#25503a;--ot:#242b35;--bar:#1b2028;--ac:#59c2b9;--wn:#e59a63}}
+:root[data-theme="dark"]{--bg:#13171d;--fg:#e8ecf2;--mut:#8c96a6;--ln:#2a313b;--me:#25503a;--ot:#242b35;--bar:#1b2028;--ac:#59c2b9;--wn:#e59a63}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--bar);border-bottom:1px solid var(--ln)}
+header h1{font-size:17px;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button,select,input{font:inherit;color:inherit}
+button{background:none;border:1px solid var(--ln);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.p{background:var(--ac);color:var(--bg);border-color:var(--ac)}
+.pad{padding:14px;overflow:auto;flex:1}
+.item{display:flex;justify-content:space-between;width:100%;text-align:left;padding:14px;margin-bottom:8px;border-radius:10px}
+.mut{color:var(--mut);font-size:13px}
+.msgs{flex:1;overflow:auto;padding:10px 12px}
+.day{text-align:center;color:var(--mut);font-size:12px;margin:14px 0 8px}
+.sys{text-align:center;color:var(--mut);font-size:12px;margin:6px 0}
+.row{display:flex;align-items:flex-end;gap:6px;margin:5px 0}
+.row.me{flex-direction:row-reverse}
+.bub{max-width:72%;padding:8px 12px;border-radius:16px;white-space:pre-wrap;word-break:break-word;background:var(--ot)}
+.me .bub{background:var(--me)}
+.ph{color:var(--mut);background:none;border:1px dashed var(--ln)}
+.stp{width:42%;max-width:180px;border-radius:10px}
+.tm{font-size:11px;color:var(--mut);white-space:nowrap}
+.nm{font-size:11px;color:var(--mut);margin:0 0 1px 4px}
+.ov{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:20px;z-index:9}
+.box{background:var(--bg);border-radius:14px;padding:18px;max-width:420px;width:100%;display:flex;flex-direction:column;gap:10px}
+.box input,.box select{padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+.rv{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--ln)}
+.rv img{width:64px;height:64px;object-fit:contain;background:var(--ot);border-radius:8px}
+.rv .t{flex:1;font-size:13px}
+.wn{color:var(--wn);font-weight:600}
+.hit{background:#e8b84a33;border-radius:10px}
+.cur{outline:2px solid var(--ac);border-radius:10px}
+</style></head><body><div id="app"></div>
+<script>
+const $=s=>document.querySelector(s);
+const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a)){if(n==='class')e.className=v;else if(n.startsWith('on'))e[n]=v;else e.setAttribute(n,v)}e.append(...k.flat().filter(x=>x!=null&&x!==false));return e};
+/* ---- 保存（端末内 IndexedDB。外部送信なし） ---- */
+const idb=new Promise((ok,ng)=>{const r=indexedDB.open('talkvault',1);r.onupgradeneeded=()=>{r.result.createObjectStore('c',{keyPath:'id'});r.result.createObjectStore('s',{keyPath:'id',autoIncrement:true}).createIndex('cid','cid')};r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
+const tx=async(st,mode,fn)=>{const d=await idb;return new Promise((ok,ng)=>{const t=d.transaction(st,mode);const r=fn(t.objectStore(st));t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>ng(t.error)})};
+const loadC=async()=>(await tx('c','readonly',s=>s.getAll())).sort((a,b)=>a.name.localeCompare(b.name,'ja'));
+const saveC=c=>tx('c','readwrite',s=>s.put(c));
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+let S={v:'list',c:null,st:new Map(),rv:null};
+addEventListener('unhandledrejection',e=>note('エラー：'+((e.reason&&e.reason.message)||e.reason)));
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+/* ---- 履歴(.txt)の解析 ---- */
+function parse(t){const L=t.replace(/\r/g,'').split('\n'),o=[];let d=null,cur=null;
+ for(const l of L){
+  if(cur&&cur.open){cur.text+='\n'+l;if(l.endsWith('"')){cur.open=0;cur.text=cur.text.slice(1,-1).replace(/""/g,'"')}continue}
+  const p=l.split('\t');
+  if(d&&/^\d{1,2}:\d{2}$/.test(p[0])&&p.length>=2){
+   const w=p.length>=3?p[1]:'',x=p.length>=3?p.slice(2).join('\t'):p[1];
+   cur={k:d+' '+p[0].padStart(5,'0'),who:w,text:x};
+   if(x.startsWith('"')){if(x.length>1&&x.endsWith('"'))cur.text=x.slice(1,-1).replace(/""/g,'"');else cur.open=1}
+   o.push(cur);continue}
+  const m=l.match(/^(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})/);if(m&&p.length===1)d=`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`}
+ return o.map(({k,who,text})=>({k,who,text}))}
+/* 新しい発言だけ追加。同じ分・同じ人・同じ文は件数で比較し、元の件数を残す */
+function merge(c,rows){const q=m=>m.k+'|'+m.who+'|'+m.text,cnt=new Map(),seen=new Map();let add=0;
+ c.msgs.forEach(m=>cnt.set(q(m),(cnt.get(q(m))||0)+1));(c.del||[]).forEach(k=>cnt.set(k,(cnt.get(k)||0)+1));
+ rows.forEach(r=>{const n=(seen.get(q(r))||0)+1;seen.set(q(r),n);if(n>(cnt.get(q(r))||0)){c.msgs.push({id:c.nid++,...r});add++}});
+ c.msgs.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:a.id-b.id);return add}
+/* ---- 画面部品 ---- */
+function modal(...k){const o=h('div',{class:'ov'},h('div',{class:'box'},k));document.body.append(o);o.close=()=>o.remove();return o}
+const note=(msg)=>{const o=modal(h('div',{},msg),h('button',{onclick:()=>o.close()},'閉じる'))};
+async function render(){try{await render0()}catch(e){$('#app').replaceChildren(h('div',{class:'pad'},h('b',{},'この端末の保存領域を開けませんでした'),h('p',{},'エラー：'+((e&&e.message)||e)),h('p',{class:'mut'},'Safariのプライベートブラウズ、またはアプリ内ブラウザで開いていると起きることがあります。')))}}
+async function render0(){const a=$('#app');const v=S.v==='list'?await listView():S.v==='chat'?chatView():revView();a.replaceChildren(...v);if(S.v==='chat'){const m=a.querySelector('.msgs'),e=S.jump&&a.querySelector('#m'+S.jump);S.jump=null;if(e){e.classList.add('cur');e.scrollIntoView({block:'center'})}else m.scrollTop=m.scrollHeight}}
+async function listView(){const cs=await loadC();
+ const fi=h('input',{type:'file',accept:'.txt,text/plain',style:'display:none',onchange:e=>e.target.files[0]&&pickTxt(e.target.files[0])});
+ const res=h('div'),lst=h('div'),q=h('input',{type:'search',placeholder:'全部の会話からキーワード検索',style:'width:100%;box-sizing:border-box;padding:10px;margin-bottom:10px;border:1px solid var(--ln);border-radius:10px;background:var(--bg)',oninput:()=>find(cs,q.value,res,lst)});
+ lst.append(...cs.map(c=>h('button',{class:'item',onclick:()=>openChat(c)},h('span',{},c.name),h('span',{class:'mut'},c.msgs.length+'件'))));
+ return [h('header',{},h('h1',{},'トーク一覧')),
+  h('div',{class:'pad'},q,res,lst,
+   !cs.length&&h('p',{class:'mut'},'まだ相手がいません。LINEの履歴(.txt)を取り込むと、ここに並びます。'),
+   fi,h('button',{class:'p',onclick:()=>fi.click()},'＋ 履歴(.txt)を取り込む'),' ',
+   h('button',{onclick:()=>pickTxt(null,SAMPLE)},'架空のサンプルで試す'),' ',h('button',{onclick:backup},'バックアップ書き出し'),' ',h('button',{onclick:()=>$('#rf').click()},'復元'),h('input',{type:'file',accept:'.json',id:'rf',style:'display:none',onchange:e=>e.target.files[0]&&restore(e.target.files[0])}),
+   h('p',{class:'mut'},'データはこの端末のブラウザ内だけに保存され、外部へは送信されません。'))]}
+async function openChat(c,jump){S.c=c;S.jump=jump;S.st=new Map();const all=await tx('s','readonly',s=>s.index('cid').getAll(c.id));for(const r of all)S.st.set(r.mid,{...r,url:await b64(r.blob)});S.v='chat';render()}
+function chatView(){const c=S.c,box=h('div',{class:'msgs'});let d='';
+ c.msgs.forEach(m=>{const day=m.k.slice(0,10);if(day!==d){d=day;box.append(h('div',{class:'day'},day.replace(/-/g,'/')))}
+  if(!m.who){box.append(h('div',{class:'sys',id:'m'+m.id,onclick:()=>msgMenu(m)},m.text));return}
+  const me=m.who===c.me,st=S.st.get(m.id);
+  const mm=()=>msgMenu(m,st),body=m.text==='[スタンプ]'?(st?h('img',{class:'stp',src:st.url,onclick:mm,onerror:e=>e.target.replaceWith(h('div',{class:'bub ph',onclick:mm},'［絵柄を表示できません］'))}):h('div',{class:'bub ph',onclick:mm},'［スタンプ］')):h('div',{class:'bub',onclick:mm},m.text);
+  box.append(h('div',{class:'row '+(me?'me':'ot'),id:'m'+m.id},h('div',{},!me&&h('div',{class:'nm'},m.who),body),h('span',{class:'tm'},m.k.slice(11))))});
+ const fv=h('input',{type:'file',accept:'video/*',style:'display:none',onchange:e=>e.target.files[0]&&scanVideo(e.target.files[0])});
+ const ft=h('input',{type:'file',accept:'.txt,text/plain',style:'display:none',onchange:e=>e.target.files[0]&&pickTxt(e.target.files[0],null,c)});
+ const hits=[];let hi=0;const cnt=h('span',{class:'mut'}),go=d=>{if(!hits.length)return;hi=(hi+d+hits.length)%hits.length;box.querySelectorAll('.cur').forEach(e=>e.classList.remove('cur'));const e=box.querySelector('#m'+hits[hi]);e.classList.add('cur');e.scrollIntoView({block:'center'});cnt.textContent=(hi+1)+'/'+hits.length};
+ const q=h('input',{type:'search',placeholder:'この会話の中を検索',style:'flex:1;min-width:0;padding:7px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)',oninput:()=>{const kw=q.value.trim().toLowerCase();hits.length=0;box.querySelectorAll('.hit,.cur').forEach(e=>e.classList.remove('hit','cur'));if(kw)c.msgs.forEach(m=>{if(m.text.toLowerCase().includes(kw)){hits.push(m.id);box.querySelector('#m'+m.id).classList.add('hit')}});cnt.textContent=kw?hits.length+'件':'';hi=hits.length;go(-1)}});
+ const menu=()=>{const o=modal(h('b',{},c.name),h('button',{onclick:()=>{o.close();ft.click()}},'履歴を更新（.txtを追加取り込み）'),h('button',{onclick:()=>{o.close();exp(c)}},'元の.txtを書き出す'),h('button',{onclick:()=>{o.close();rename(c)}},'呼び名を変える'),h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('「'+c.name+'」の会話・スタンプ・元の.txtをすべて削除します。元に戻せません。','相手ごと削除',()=>delContact(c))}},'この相手を削除'),h('button',{onclick:()=>o.close()},'閉じる'))};
+ return [h('header',{},h('button',{onclick:()=>{S.v='list';render()}},'‹ 戻る'),h('h1',{},c.name),fv,ft,h('button',{class:'p',onclick:()=>fv.click()},'スタンプ'),h('button',{onclick:menu},'⋯')),h('div',{style:'display:flex;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--ln)'},q,cnt,h('button',{onclick:()=>go(-1)},'▲'),h('button',{onclick:()=>go(1)},'▼')),box]}
+function exp(c){const r=c.raws[c.raws.length-1];if(!r)return;const a=h('a',{href:URL.createObjectURL(new Blob([r.text],{type:'text/plain'})),download:c.name+'.txt'});document.body.append(a);a.click();a.remove()}
+function ask(t,lb,fn){const o=modal(h('div',{},t),h('button',{class:'p',style:'background:var(--wn);border-color:var(--wn)',onclick:async()=>{o.close();await fn()}},lb),h('button',{onclick:()=>o.close()},'やめる'))}
+function msgMenu(m,st){const c=S.c,day=m.k.slice(0,10),o=modal(st&&h('img',{src:st.url,style:'max-width:60%;align-self:center'}),h('div',{class:'mut'},m.k+'　'+(m.who||'')),m.who&&h('div',{style:'white-space:pre-wrap;max-height:30vh;overflow:auto'},m.text),
+ st&&h('button',{onclick:async()=>{await tx('s','readwrite',s=>s.delete(st.id));o.close();openChat(c,m.id)}},'スタンプの登録だけ取り消す'),
+ h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('この発言を削除します。','削除',()=>delMsgs([m.id]))}},'この発言を削除'),
+ h('button',{style:'color:var(--wn)',onclick:()=>{const ids=c.msgs.filter(x=>x.k.startsWith(day)).map(x=>x.id);o.close();ask(day.replace(/-/g,'/')+'の発言 '+ids.length+'件をすべて削除します。','この日を削除',()=>delMsgs(ids))}},'この日の発言をすべて削除'),
+ h('button',{onclick:()=>o.close()},'閉じる'))}
+/* 削除した発言は記録しておき、同じ.txtを再取り込みしても復活しないようにする */
+async function delMsgs(ids){const c=S.c,set=new Set(ids);c.del=c.del||[];c.msgs.filter(m=>set.has(m.id)).forEach(m=>c.del.push(m.k+'|'+m.who+'|'+m.text));c.msgs=c.msgs.filter(m=>!set.has(m.id));
+ for(const id of ids){const st=S.st.get(id);if(st)await tx('s','readwrite',s=>s.delete(st.id))}await saveC(c);await openChat(c)}
+async function delContact(c){const ks=await tx('s','readonly',s=>s.index('cid').getAllKeys(c.id));for(const k of ks)await tx('s','readwrite',s=>s.delete(k));await tx('c','readwrite',s=>s.delete(c.id));S.v='list';render()}
+function rename(c){const i=h('input',{value:c.name}),o=modal(h('b',{},'呼び名'),i,h('button',{class:'p',onclick:async()=>{if(!i.value.trim())return;c.name=i.value.trim();await saveC(c);o.close();openChat(c)}},'保存'),h('button',{onclick:()=>o.close()},'やめる'))}
+function find(cs,kw,res,lst){kw=kw.trim().toLowerCase();res.replaceChildren();lst.style.display=kw?'none':'';if(!kw)return;let n=0;
+ for(const c of cs)for(const m of c.msgs)if(m.text.toLowerCase().includes(kw)&&++n<=200)res.append(h('button',{class:'item',style:'display:block',onclick:()=>openChat(c,m.id)},h('div',{class:'mut'},c.name+'　'+m.k),h('div',{style:'white-space:pre-wrap'},m.text.slice(0,120))));
+ res.prepend(h('p',{class:'mut'},n+'件'+(n>200?'（先頭200件を表示）':'')))}
+/* ---- 履歴の取り込み ---- */
+async function pickTxt(f,sample,into){const text=sample||await f.text(),rows=parse(text);
+ if(!rows.length)return note('会話を読み取れませんでした。LINEの「トーク履歴を送信」で作った.txtか確認してください。');
+ const hd=(text.match(/^\[LINE\]\s*(.+?)とのトーク履歴/m)||[])[1]||'',names=[...new Set(rows.map(r=>r.who).filter(Boolean))],cs=await loadC();
+ const sel=h('select',{},h('option',{value:''},'新しい相手として追加'),cs.map(c=>h('option',{value:c.id},c.name+' に追加')));
+ const nm=h('input',{value:hd,placeholder:'呼び名（同じ名前の人は別の呼び名に）'}),me=h('select',{},names.map(n=>h('option',{value:n},n)));
+ const sync=()=>{const c=cs.find(x=>x.id==sel.value);nm.disabled=me.disabled=!!c;if(c){nm.value=c.name;me.value=c.me}};sel.onchange=sync;if(into){sel.value=into.id;sync()}
+ const o=modal(h('b',{},'取り込み（'+rows.length+'件）'),h('label',{},'追加先',sel),h('label',{},'呼び名',nm),h('label',{},'自分の名前（右側に表示）',me),
+  h('button',{class:'p',onclick:async()=>{let c=cs.find(x=>x.id==sel.value);
+   if(!c){if(!nm.value.trim())return;c={id:Date.now()+'-'+Math.random().toString(36).slice(2),name:nm.value.trim(),me:me.value,nid:1,msgs:[],raws:[]}}
+   const add=merge(c,rows);c.raws.push({ts:Date.now(),text});await saveC(c);o.close();S.v='list';await openChat(c);note(add+'件を追加しました。')}},'取り込む'),
+  h('button',{onclick:()=>o.close()},'やめる'))}
+/* ---- スタンプ検出（画面収録 → 静止画） ---- */
+function detect(im,W,H,g){const gx=Math.floor(W/g),gy=Math.floor(H/g),d=im.data,M=new Float32Array(gx*gy*3),Vr=new Float32Array(gx*gy),top=Math.floor(.12*H/g),bot=Math.floor(.9*H/g),hist=new Map();
+ for(let j=0;j<gy;j++)for(let i=0;i<gx;i++){let r=0,gg=0,b=0,sl=0,s2=0,n=0;for(let y=j*g;y<j*g+g;y+=2)for(let x=i*g;x<i*g+g;x+=2){const p=(y*W+x)*4,l=d[p]*.3+d[p+1]*.6+d[p+2]*.1;r+=d[p];gg+=d[p+1];b+=d[p+2];sl+=l;s2+=l*l;n++}
+  const q=j*gx+i;M[q*3]=r/n;M[q*3+1]=gg/n;M[q*3+2]=b/n;Vr[q]=s2/n-(sl/n)**2;
+  if(j>=top&&j<bot){const key=(M[q*3]>>4)*256+(M[q*3+1]>>4)*16+(M[q*3+2]>>4);hist.set(key,(hist.get(key)||0)+1)}}
+ let bk=0,bc=0;hist.forEach((v,k)=>{if(v>bc){bc=v;bk=k}});const bg=[(bk>>8)*16+8,((bk>>4)&15)*16+8,(bk&15)*16+8];
+ const fg=new Uint8Array(gx*gy);for(let j=top;j<bot;j++)for(let i=0;i<gx;i++){const q=j*gx+i;fg[q]=(Math.abs(M[q*3]-bg[0])+Math.abs(M[q*3+1]-bg[1])+Math.abs(M[q*3+2]-bg[2])>40||Vr[q]>150)?1:0}
+ const out=[],seen=new Uint8Array(gx*gy);
+ for(let q0=0;q0<gx*gy;q0++){if(!fg[q0]||seen[q0])continue;const st=[q0];seen[q0]=1;let x0=gx,x1=0,y0=gy,y1=0,n=0;
+  while(st.length){const q=st.pop(),i=q%gx,j=(q-i)/gx;n++;x0=Math.min(x0,i);x1=Math.max(x1,i);y0=Math.min(y0,j);y1=Math.max(y1,j);
+   for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const a=i+di,b=j+dj;if(a<0||b<0||a>=gx||b>=gy)continue;const u=b*gx+a;if(fg[u]&&!seen[u]){seen[u]=1;st.push(u)}}}
+  const w=(x1-x0+1)*g,hh=(y1-y0+1)*g,fill=n/((x1-x0+1)*(y1-y0+1));
+  if(w/W<.18||w/W>.6||hh/W<.18||hh/W>.6||w/hh<.6||w/hh>1.6||fill>.86||fill<.25||y0<=top||y1>=bot-1)continue;
+  out.push({x:x0*g,y:y0*g,w,h:hh,side:(x0+x1+1)*g/2<W/2?'ot':'me',area:w*hh})}
+ return out}
+const gray=a=>{const o=[];for(let i=0;i<a.length;i+=4)o.push(a[i]*.3+a[i+1]*.6+a[i+2]*.1);return o};
+const diff=(a,b)=>a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/a.length;
+async function scanVideo(file){const msg=h('div',{},'動画を読み込み中…'),o=modal(h('b',{},'スタンプを探しています'),msg);
+ try{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=URL.createObjectURL(file);
+  await new Promise((a,b)=>{v.onloadedmetadata=a;v.onerror=()=>b(new Error('動画を読み込めません'))});
+  const W0=v.videoWidth,H0=v.videoHeight,sc=Math.min(1,480/W0),W=Math.round(W0*sc),H=Math.round(H0*sc);
+  const cv=h('canvas',{width:W,height:H}),x=cv.getContext('2d',{willReadFrequently:true}),fu=h('canvas',{width:W0,height:H0}),fx=fu.getContext('2d'),tc=h('canvas',{width:12,height:12}),tcx=tc.getContext('2d',{willReadFrequently:true});
+  const T=[];let off=0,lastDy=0,f=0;
+  for(let t=.01;t<v.duration;t+=.12,f++){const p=new Promise(r=>v.onseeked=r);v.currentTime=t;await p;msg.textContent=Math.round(t/v.duration*100)+'%　検出 '+T.length+'件';
+   x.drawImage(v,0,0,W,H);const D=detect(x.getImageData(0,0,W,H),W,H,6),used=new Set(),dys=[];let drawn=0;
+   D.forEach(d=>{tcx.drawImage(cv,d.x,d.y,d.w,d.h,0,0,12,12);d.th=gray(tcx.getImageData(0,0,12,12).data);let b=null,bd=1e9;
+    T.forEach(k=>{if(f-k.f>2||k.side!==d.side||used.has(k))return;const dy=d.y-k.y;if(Math.abs(dy)>.3*H||diff(k.th,d.th)>30)return;if(Math.abs(dy)<bd){bd=Math.abs(dy);b=k}});
+    if(b){used.add(b);d.k=b;dys.push(d.y-b.y)}});
+   if(dys.length){dys.sort((a,b)=>a-b);lastDy=dys[dys.length>>1]}off+=lastDy;
+   D.forEach(d=>{let k=d.k;if(!k){k={side:d.side,Y:d.y-off,area:0};T.push(k);used.add(k)}k.y=d.y;k.th=d.th;k.f=f;
+    if(d.area>k.area*1.03){if(!drawn){fx.drawImage(v,0,0,W0,H0);drawn=1}const s=1/sc,c2=h('canvas',{width:Math.round(d.w*s),height:Math.round(d.h*s)});c2.getContext('2d').drawImage(fu,d.x*s,d.y*s,d.w*s,d.h*s,0,0,c2.width,c2.height);k.cv=c2;k.area=d.area}})}
+  T.sort((a,b)=>a.Y-b.Y);
+  const tr=[];for(const k of T){const blob=await new Promise(r=>k.cv.toBlob(r,'image/jpeg',.92));tr.push({side:k.side,blob,url:await b64(blob)})}
+  o.close();startReview(tr)}catch(e){o.close();note('失敗しました：'+e.message)}}
+/* ---- 位置合わせと手直し ---- */
+function hidx(){const c=S.c,a=[];c.msgs.forEach((m,i)=>{if(m.text==='[スタンプ]'&&m.who)a.push(i)});return a}
+function startReview(tr){const c=S.c,H=hidx(),m=tr.length;
+ if(!m)return note('スタンプを見つけられませんでした。LINEのトーク画面をゆっくり1方向にスクロールして録画した動画か確認してください。');
+ if(m>H.length)return note('動画のスタンプ('+m+'件)が、履歴の［スタンプ］('+H.length+'件)より多いため合わせられません。履歴を更新してから試してください。');
+ 
+ const sd=i=>c.msgs[H[i]].who===c.me?'me':'ot',cands=[];
+ for(let j=0;j+m<=H.length;j++){let s=0;for(let i=0;i<m;i++)if(sd(j+i)===tr[i].side)s++;cands.push({j,s})}
+ cands.sort((a,b)=>b.s-a.s||a.j-b.j);S.rv={tr,H,m,cands,mon:'',t:null,init:null};S.v='rev';render()}
+const ctx=i=>{const ms=S.c.msgs,f=x=>x&&x.who&&x.text!=='[スタンプ]'?x.text.replace(/\n/g,' ').slice(0,12):'…';return f(ms[i-1])+' ／ '+f(ms[i+1])};
+function revView(){const R=S.rv,c=S.c,back=h('button',{onclick:()=>openChat(c)},'‹ やめる');
+ if(!R.t)return [h('header',{},back,h('h1',{},'位置の候補（動画 '+R.m+'件）')),h('div',{class:'pad'},h('p',{class:'mut'},'録画に写った最も古いスタンプが、履歴のどの［スタンプ］に当たるかを選びます。まず録画した月を選ぶと、その月の候補だけに絞り込まれます。'),h('input',{type:'month',value:R.mon||'',onchange:e=>{R.mon=e.target.value;render()},style:'padding:8px;margin-bottom:10px'}),
+  (R.cands.filter(k=>!R.mon||c.msgs[R.H[k.j]].k.startsWith(R.mon)).slice(0,5)).map(k=>h('button',{class:'item',onclick:()=>{R.t=R.tr.map((_,i)=>k.j+i);R.init=[...R.t];render()}},h('span',{},c.msgs[R.H[k.j]].k+'　'+ctx(R.H[k.j])),h('span',{class:'mut'},'左右一致 '+k.s+'/'+R.m))))];
+ const used=new Map();R.t.forEach(t=>t!=null&&used.set(t,(used.get(t)||0)+1));const fix=R.t.filter((t,i)=>t!==R.init[i]).length;
+ const rows=R.tr.map((s,i)=>{const t=R.t[i],mv=d=>()=>{R.t[i]=Math.max(0,Math.min(R.H.length-1,(t==null?R.init[i]:t)+d));render()};
+  if(t==null)return h('div',{class:'rv'},h('img',{src:s.url}),h('div',{class:'t mut'},'登録しない'),h('button',{onclick:mv(0)},'戻す'));
+  const m=c.msgs[R.H[t]],bad=(m.who===c.me?'me':'ot')!==s.side,dup=used.get(t)>1;
+  return h('div',{class:'rv'},h('img',{src:s.url}),h('div',{class:'t'},m.k,h('br'),ctx(R.H[t]),bad&&h('div',{class:'wn'},'左右が合いません'),dup&&h('div',{class:'wn'},'他と重複')),h('button',{onclick:mv(-1)},'◀'),h('button',{onclick:mv(1)},'▶'),h('button',{onclick:()=>{R.t[i]=null;render()}},'✕'))});
+ const reg=async()=>{const seen=new Set();let first;for(let i=0;i<R.tr.length;i++){const t=R.t[i];if(t==null||seen.has(t))continue;seen.add(t);const mid=c.msgs[R.H[t]].id,old=S.st.get(mid);if(!first)first=mid;if(old)await tx('s','readwrite',s=>s.delete(old.id));await tx('s','readwrite',s=>s.put({cid:c.id,mid,blob:R.tr[i].blob}))}await openChat(c,first);note(seen.size+'件を登録しました。手直し '+fix+'件。')};
+ return [h('header',{},back,h('h1',{},'手直し '+fix+'件'),h('button',{class:'p',onclick:reg},'登録')),h('div',{class:'pad'},rows)]}
+/* ---- バックアップ（全相手・スタンプ込みの1ファイル） ---- */
+async function backup(){const cs=await loadC(),ss=await tx('s','readonly',s=>s.getAll()),o={v:1,cs,ss:[]};
+ for(const s of ss)o.ss.push({cid:s.cid,mid:s.mid,img:await b64(s.blob)});
+ const f=new File([JSON.stringify(o)],'talkvault-backup-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'});
+ try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e.name==='AbortError')return}
+ const a=h('a',{href:URL.createObjectURL(f),download:f.name});document.body.append(a);a.click();a.remove()}
+const u2b=u=>{const d=u.split(',')[1],b=atob(d),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new Blob([a],{type:'image/jpeg'})};
+async function restore(f){try{const o=JSON.parse(await f.text());
+ for(const c of o.cs){const ks=await tx('s','readonly',s=>s.index('cid').getAllKeys(c.id));for(const k of ks)await tx('s','readwrite',s=>s.delete(k));await saveC(c)}
+ for(const s of o.ss)await tx('s','readwrite',st=>st.put({cid:s.cid,mid:s.mid,blob:u2b(s.img)}));
+ S.v='list';await render();note('復元しました（'+o.cs.length+'人分）。')}catch(e){note('復元できませんでした：'+e.message)}}
+/* ---- 架空のサンプル ---- */
+const SAMPLE=`[LINE] あおいとのトーク履歴
+保存日時：2026/12/09 10:00
+
+2026/12/01(火)
+09:10	あおい	おはよう！
+09:11	れん	おはよう
+09:11	れん	"今日の予定
+・会議
+・買い物 🛒"
+09:12	あおい	[スタンプ]
+09:12	れん	[スタンプ]
+09:13	あおい	了解〜
+2026/12/02(水)
+18:30	れん	ただいま
+18:30	れん	ただいま
+18:31	あおい	[スタンプ]
+18:32	あおい	おかえり😊
+18:33	れん	[スタンプ]
+`;
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
