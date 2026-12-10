@@ -100,6 +100,7 @@ function chatView(){const c=S.c,box=h('div',{class:'msgs'});let d='';
 function exp(c){const r=c.raws[c.raws.length-1];if(!r)return;const a=h('a',{href:URL.createObjectURL(new Blob([r.text],{type:'text/plain'})),download:c.name+'.txt'});document.body.append(a);a.click();a.remove()}
 function ask(t,lb,fn){const o=modal(h('div',{},t),h('button',{class:'p',style:'background:var(--wn);border-color:var(--wn)',onclick:async()=>{o.close();await fn()}},lb),h('button',{onclick:()=>o.close()},'やめる'))}
 function msgMenu(m,st){const c=S.c,day=m.k.slice(0,10),o=modal(st&&h('img',{src:st.url,style:'max-width:60%;align-self:center'}),h('div',{class:'mut'},m.k+'　'+(m.who||'')),m.who&&h('div',{style:'white-space:pre-wrap;max-height:30vh;overflow:auto'},m.text),
+ m.who&&m.text==='[スタンプ]'&&h('button',{class:'p',onclick:()=>{o.close();pickImg(m)}},'写真の画像をこの位置に登録'),
  st&&h('button',{onclick:async()=>{await tx('s','readwrite',s=>s.delete(st.id));o.close();openChat(c,m.id)}},'スタンプの登録だけ取り消す'),
  h('button',{style:'color:var(--wn)',onclick:()=>{o.close();ask('この発言を削除します。','削除',()=>delMsgs([m.id]))}},'この発言を削除'),
  h('button',{style:'color:var(--wn)',onclick:()=>{const ids=c.msgs.filter(x=>x.k.startsWith(day)).map(x=>x.id);o.close();ask(day.replace(/-/g,'/')+'の発言 '+ids.length+'件をすべて削除します。','この日を削除',()=>delMsgs(ids))}},'この日の発言をすべて削除'),
@@ -178,6 +179,11 @@ function revView(){const R=S.rv,c=S.c,back=h('button',{onclick:()=>openChat(c)},
   return h('div',{class:'rv'},h('img',{src:s.url}),h('div',{class:'t'},m.k,h('br'),ctx(R.H[t]),bad&&h('div',{class:'wn'},'左右が合いません'),dup&&h('div',{class:'wn'},'他と重複')),h('button',{onclick:mv(-1)},'◀'),h('button',{onclick:mv(1)},'▶'),h('button',{onclick:()=>{R.t[i]=null;render()}},'✕'))});
  const reg=async()=>{const seen=new Set();let first;for(let i=0;i<R.tr.length;i++){const t=R.t[i];if(t==null||seen.has(t))continue;seen.add(t);const mid=c.msgs[R.H[t]].id,old=S.st.get(mid);if(!first)first=mid;if(old)await tx('s','readwrite',s=>s.delete(old.id));await tx('s','readwrite',s=>s.put({cid:c.id,mid,blob:R.tr[i].blob}))}await openChat(c,first);note(seen.size+'件を登録しました。手直し '+fix+'件。')};
  return [h('header',{},back,h('h1',{},'手直し '+fix+'件'),h('button',{class:'p',onclick:reg},'登録')),h('div',{class:'pad'},rows)]}
+/* この位置に、写真アプリなどの画像を手動で登録 */
+function pickImg(m){const i=h('input',{type:'file',accept:'image/*',onchange:async e=>{const f=e.target.files[0];if(!f)return;
+ const bm=await createImageBitmap(f),k=Math.min(1,512/Math.max(bm.width,bm.height)),cv=h('canvas',{width:Math.round(bm.width*k),height:Math.round(bm.height*k)}),x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.drawImage(bm,0,0,cv.width,cv.height);
+ const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92)),old=S.st.get(m.id);if(old)await tx('s','readwrite',t=>t.delete(old.id));
+ await tx('s','readwrite',t=>t.put({cid:S.c.id,mid:m.id,blob}));await openChat(S.c,m.id)}});i.click()}
 /* ---- バックアップ（全相手・スタンプ込みの1ファイル） ---- */
 async function backup(){const cs=await loadC(),ss=await tx('s','readonly',s=>s.getAll()),o={v:1,cs,ss:[]};
  for(const s of ss)o.ss.push({cid:s.cid,mid:s.mid,img:await b64(s.blob)});
